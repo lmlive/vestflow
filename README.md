@@ -102,6 +102,13 @@ To create a plan on preprod, fund a wallet with test ADA, put its
 The vesting script address is the same on every test network:
 `addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq`.
 
+**Live on preprod** (2026-12-11): plan `vestflow-preprod-demo-grant`
+(10 ADA, cliff 2026-12-13, linear to 2026-12-18, recovery after
+2027-01-18) locked in tx
+[`f8dd2447a259d91c3a4e88baee0cd9a42284ddc4907ce0d1d108f50c542d28aa`](https://preprod.cardanoscan.io/transaction/f8dd2447a259d91c3a4e88baee0cd9a42284ddc4907ce0d1d108f50c542d28aa)
+at the script address above. See `docs/EVIDENCE.md` for the full
+devnet + preprod evidence.
+
 ![VestFlow frontend (demo data)](docs/frontend.png)
 
 ## Architecture

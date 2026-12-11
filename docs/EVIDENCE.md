@@ -91,11 +91,19 @@ koios preprod: tip epoch 330 slot 141294816 block aeed2eb1422e792d0b0510483d7d85
   cost models: 332/332/350 entries (V1/V2/V3)
 ```
 
-Remaining blocker is only test ADA: the wallet above needs funding from
-the preprod faucet (faucet.preprod.world.dev.cardano.org). Once funded,
-the same CLI creates a plan on preprod with `--network preprod`; the
-script address is already known (above). No preprod transaction is
-claimed until one is actually submitted.
+Funded from the official preprod faucet on 2026-12-11
+(faucet tx `4f7923a83fc5a23d537cecedd252a975dc9f18a5d016d740c864c65e6117e4d1`,
+10,000 tADA), then a real vesting plan was created on preprod with the
+same CLI (`create --network preprod`, keyless Koios provider):
+
+| Field | Value |
+| --- | --- |
+| Plan | `vestflow-preprod-demo-grant` — 10 ADA, cliff 2026-12-13, linear to 2026-12-18, recovery after 2027-01-18 |
+| Beneficiary / locker | `addr_test1qpgghjvazp6lcem58u525avsvezftffxqxmezpmqgxx7ya2pq2hg7lgn2ufa04r83nm0rcztlkp8de6u3m8g0l8nv4fsr87gxw` |
+| Script address | `addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq` |
+| Lock tx | `f8dd2447a259d91c3a4e88baee0cd9a42284ddc4907ce0d1d108f50c542d28aa` (output #0, confirmed on preprod via Koios `tx_status`) |
+
+Explorer: https://preprod.cardanoscan.io/transaction/f8dd2447a259d91c3a4e88baee0cd9a42284ddc4907ce0d1d108f50c542d28aa
 
 ## Frontend
 
