@@ -1,127 +1,278 @@
-import { getBundledValidators, hasBundledBlueprint } from "./contract.js";
-import { createGiftCardContractFromEnv, loadEnv, topupOnDevnet } from "./node.js";
-
-// Runnable entry point for `just dev` / `npm start` and the `create` / `redeem`
-// commands. It submits real transactions when the blueprint is bundled and the
-// required environment variables are present, and degrades to guidance
-// otherwise. The blueprint is bundled from ../blueprint/plutus.json before this
-// runs (the npm "pre" hooks call scripts/bundle-blueprint.mjs).
+// VestFlow CLI — product code written for the hackathon.
 //
-//   npm start                       # status: blueprint + env readiness
-//   npx tsx src/cli.ts create <name> <lovelace>
-//   npx tsx src/cli.ts redeem <createTxHash>
+//   npx tsx src/cli.ts status
+//   npx tsx src/cli.ts create --label "Alice — eng" --beneficiary addr_test1… \
+//       --ada 12000 --start 2027-01-01 --cliff 2028-01-01 \
+//       --end 2031-01-01 --recovery 2031-07-01
+//   npx tsx src/cli.ts batch team-grants.csv        # whole team, one file
+//   npx tsx src/cli.ts list
+//   npx tsx src/cli.ts claim  --plan alice-eng       # beneficiary wallet
+//   npx tsx src/cli.ts cancel --plan alice-eng       # locker, after recovery
+//
+// Wallet/provider come from the environment (see .env.example): a local
+// Yaci devnet when INDEXER_URL is set in ../.env, else Demeter/Blockfrost.
+// Plans are indexed in ./vestflow-plans.json (override with --registry).
 
-function printStatus(): void {
-  if (!hasBundledBlueprint()) {
-    console.log("No blueprint bundled.");
-    console.log(
-      "Build the on-chain component first:  just -f ../on-chain/Justfile build",
-    );
-    return;
-  }
+import { readFileSync } from "node:fs";
 
-  const { giftCard, redeem } = getBundledValidators();
-  console.log("Bundled on-chain blueprint:");
-  console.log(`  gift_card (mint):  ${giftCard.length} hex chars`);
-  console.log(`  redeem    (spend): ${redeem.length} hex chars`);
-  console.log("");
+import { vestingScriptAddress } from "@contracts-library/meshjs";
 
-  const env = loadEnv();
-  if (env.ok) {
-    console.log("Environment ready.");
-    console.log("Run a transaction:");
-    console.log("  npx tsx src/cli.ts create <tokenName> <lovelace>");
-    console.log("  npx tsx src/cli.ts redeem <createTxHash>");
-  } else {
-    console.log("To submit transactions, set the following (see .env.example):");
-    for (const key of env.missing) console.log(`  - ${key}`);
-  }
+import {
+  chainNowMs,
+  createVestFlowFromEnv,
+  loadEnv,
+  topupOnDevnet,
+  type VestFlowEnv,
+} from "./node.js";
+import {
+  adaToLovelace,
+  lovelaceToAda,
+  planStatus,
+  planToDatum,
+  type PlanInput,
+} from "./plan.js";
+import {
+  datumToRecord,
+  parseBatch,
+  parseTime,
+  planId,
+  recordToDatum,
+  Registry,
+  rowToPlanInput,
+  type PlanRecord,
+} from "./registry.js";
+import { keyHashOf } from "./vestflow.js";
+
+function flag(args: string[], name: string): string | undefined {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : undefined;
 }
 
-function requireEnv() {
-  if (!hasBundledBlueprint()) {
-    throw new Error(
-      "No blueprint bundled. Build on-chain first: " +
-        "just -f ../on-chain/Justfile build",
-    );
-  }
+function requireFlag(args: string[], name: string): string {
+  const value = flag(args, name);
+  if (!value) throw new Error(`missing --${name}`);
+  return value;
+}
+
+function requireEnv(): VestFlowEnv {
   const env = loadEnv();
   if (!env.ok) {
     throw new Error(
-      `Missing required configuration: ${env.missing.join(", ")}. ` +
-        "See .env.example.",
+      `Missing required configuration: ${env.missing.join(", ")}. See .env.example.`,
     );
   }
   return env.env;
 }
 
-async function create(tokenName: string, lovelace: string): Promise<void> {
-  const env = requireEnv();
-  const { contract, wallet, provider } = await createGiftCardContractFromEnv({ env });
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-  // On a local devnet, top the wallet up from the faucet so a fresh wallet has
-  // funds + collateral. Amount is in ADA. No-op (and not needed) on Blockfrost.
-  const address = await wallet.getChangeAddress();
-  const topped = await topupOnDevnet(provider, address, "10000"); // 10,000 ADA
-  if (topped) console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
-
-  const built = await contract.createGiftCard(tokenName, { lovelace: BigInt(lovelace) });
-  await built.sign(); // the wallet signs
-  await built.submit();
-  const { txHash } = built;
-
-  console.log(`Gift card "${tokenName}" created.`);
-  console.log(`  tx: ${txHash}`);
-  console.log("Once it is confirmed on chain, redeem it with:");
-  console.log(`  npx tsx src/cli.ts redeem ${txHash}`);
+async function confirmed(
+  provider: { fetchUTxOs(txHash: string): Promise<unknown[]> },
+  txHash: string,
+): Promise<void> {
+  for (let i = 0; i < 90; i++) {
+    try {
+      if ((await provider.fetchUTxOs(txHash)).length > 0) return;
+    } catch {
+      // not indexed yet
+    }
+    await wait(1000);
+  }
+  throw new Error(`tx ${txHash} was not confirmed in time`);
 }
 
-async function redeem(createTxHash: string): Promise<void> {
+async function connect() {
   const env = requireEnv();
-  const { contract } = await createGiftCardContractFromEnv({ env });
+  const { vestflow, wallet, provider } = await createVestFlowFromEnv({ env });
+  const address = await wallet.getChangeAddress();
+  // Devnet only: make sure a fresh wallet can pay. No-op on public networks.
+  await topupOnDevnet(provider, address, "10000").catch(() => false);
+  return { env, vestflow, wallet, provider, address, keyHash: keyHashOf(address) };
+}
 
-  const giftCardUtxo = await contract.getGiftCardUtxo(createTxHash);
-  if (giftCardUtxo === undefined) {
-    throw new Error(
-      `No gift-card UTxO (output with an inline datum) found in tx ${createTxHash}.`,
-    );
-  }
-
-  const built = await contract.redeemGiftCard(giftCardUtxo);
+async function createOne(
+  ctx: Awaited<ReturnType<typeof connect>>,
+  registry: Registry,
+  input: PlanInput,
+  beneficiaryAddress?: string,
+): Promise<PlanRecord> {
+  const { built, datum } = await ctx.vestflow.createPlan(input);
   await built.sign();
   await built.submit();
-  const { txHash } = built;
+  await confirmed(ctx.provider, built.txHash);
+  const utxo = await ctx.vestflow.findVestingUtxo(built.txHash);
+  if (!utxo) throw new Error(`lock tx ${built.txHash} produced no vesting UTxO`);
+  const record: PlanRecord = {
+    id: planId(input.label, registry.load()),
+    label: input.label,
+    beneficiaryAddress,
+    datum: datumToRecord(datum),
+    lockTxHash: built.txHash,
+    utxo: { txHash: utxo.input.txHash, outputIndex: utxo.input.outputIndex },
+    claimed: {},
+    history: [{ action: "lock", txHash: built.txHash, at: Date.now() }],
+  };
+  registry.add(record);
+  return record;
+}
 
-  console.log("Gift card redeemed; assets released to your wallet.");
-  console.log(`  tx: ${txHash}`);
+function printRecord(record: PlanRecord, now: number): void {
+  const datum = recordToDatum(record);
+  const status = planStatus(datum, now);
+  const ada = status.assets.find((a) => a.policyId === "");
+  const claimed = BigInt(record.claimed[":"] ?? "0");
+  console.log(`${record.id}  [${record.closed ?? status.phase}]  ${record.label}`);
+  if (ada) {
+    console.log(
+      `  total ${lovelaceToAda(ada.total)} ADA · vested ${lovelaceToAda(ada.vested)} · ` +
+        `claimed ${lovelaceToAda(claimed)} · claimable ${lovelaceToAda(ada.vested - claimed)} · ` +
+        `${(status.progress * 100).toFixed(1)}% of schedule`,
+    );
+  }
+  console.log(
+    `  ${new Date(datum.startTime).toISOString().slice(0, 10)} → ` +
+      `${new Date(datum.endTime).toISOString().slice(0, 10)} · recovery after ` +
+      `${new Date(datum.recoveryTime).toISOString().slice(0, 10)} · lock tx ${record.lockTxHash}`,
+  );
 }
 
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
+  const registry = new Registry(flag(args, "registry") ?? "vestflow-plans.json");
 
   switch (command) {
     case undefined:
-    case "status":
-      printStatus();
-      break;
-    case "create":
-      if (args.length < 2) {
-        throw new Error("usage: create <tokenName> <lovelace>");
+    case "status": {
+      console.log("VestFlow — linear vesting for Cardano team tokens");
+      console.log(`  vesting script (testnet): ${vestingScriptAddress(0)}`);
+      console.log(`  vesting script (mainnet): ${vestingScriptAddress(1)}`);
+      const env = loadEnv();
+      console.log(
+        env.ok
+          ? `  environment ready (${env.env.network}, ${env.env.provider.kind})`
+          : `  environment incomplete: ${env.missing.join(", ")} (see .env.example)`,
+      );
+      console.log("  commands: create | batch <file> | list | claim --plan <id> | cancel --plan <id>");
+      return;
+    }
+
+    case "create": {
+      const ctx = await connect();
+      const beneficiary = requireFlag(args, "beneficiary");
+      const input: PlanInput = {
+        label: flag(args, "label") ?? `Grant to ${beneficiary.slice(0, 16)}…`,
+        beneficiaryKeyHash: keyHashOf(beneficiary),
+        lockerKeyHash: ctx.keyHash,
+        assets: [
+          { policyId: "", assetName: "", total: adaToLovelace(requireFlag(args, "ada")) },
+        ],
+        startTime: parseTime(requireFlag(args, "start")),
+        endTime: parseTime(requireFlag(args, "end")),
+        recoveryTime: parseTime(requireFlag(args, "recovery")),
+        cliffTime: flag(args, "cliff") ? parseTime(flag(args, "cliff")!) : undefined,
+      };
+      planToDatum(input); // validate before touching the chain
+      const record = await createOne(ctx, registry, input, beneficiary);
+      console.log(`Plan created: ${record.id}`);
+      printRecord(record, await chainNowMs(ctx.provider));
+      return;
+    }
+
+    case "batch": {
+      const file = args.find((a) => !a.startsWith("--"));
+      if (!file) throw new Error("usage: batch <team-grants.csv|json>");
+      const rows = parseBatch(readFileSync(file, "utf8"));
+      const ctx = await connect();
+      console.log(`Creating ${rows.length} plans from ${file}…`);
+      for (const row of rows) {
+        const input = rowToPlanInput(row, ctx.keyHash, keyHashOf);
+        planToDatum(input);
+        const record = await createOne(ctx, registry, input, row.beneficiary);
+        console.log(`  ✓ ${record.id}  lock tx ${record.lockTxHash}`);
       }
-      await create(args[0]!, args[1]!);
-      break;
-    case "redeem":
-      if (args.length < 1) {
-        throw new Error("usage: redeem <createTxHash>");
+      return;
+    }
+
+    case "list": {
+      const records = registry.load();
+      if (records.length === 0) {
+        console.log("No plans in the registry yet. Create one with `create` or `batch`.");
+        return;
       }
-      await redeem(args[0]!);
-      break;
+      let now = Date.now();
+      const env = loadEnv();
+      if (env.ok) {
+        const { provider } = await createVestFlowFromEnv({ env: env.env });
+        now = await chainNowMs(provider).catch(() => now);
+      }
+      for (const record of records) printRecord(record, now);
+      return;
+    }
+
+    case "claim":
+    case "cancel": {
+      const id = requireFlag(args, "plan");
+      const record = registry.get(id);
+      if (record.closed) throw new Error(`plan ${id} is already ${record.closed}`);
+      const ctx = await connect();
+      const datum = recordToDatum(record);
+      const now = await chainNowMs(ctx.provider);
+      const utxo = await ctx.vestflow.fetchUtxo(record.utxo);
+      const claimedSoFar = new Map(
+        Object.entries(record.claimed).map(([k, v]) => [k, BigInt(v)]),
+      );
+      const built =
+        command === "claim"
+          ? await ctx.vestflow.claim(utxo, datum, {
+              validFrom: now,
+              claimerKeyHash: ctx.keyHash,
+              claimedSoFar,
+            })
+          : await ctx.vestflow.cancel(utxo, datum, {
+              validFrom: now,
+              claimerKeyHash: ctx.keyHash,
+            });
+      await built.sign();
+      await built.submit();
+      await confirmed(ctx.provider, built.txHash);
+
+      const status = planStatus(datum, now);
+      registry.update(id, (r) => {
+        r.history.push({ action: command, txHash: built.txHash, at: Date.now() });
+        if (command === "cancel") {
+          r.closed = "cancelled";
+        } else if (status.phase === "fully-vested" || status.phase === "recoverable") {
+          r.closed = "claimed-full";
+          for (const a of status.assets) {
+            r.claimed[`${a.policyId}:${a.assetName}`] = a.total.toString();
+          }
+        } else {
+          for (const a of status.assets) {
+            r.claimed[`${a.policyId}:${a.assetName}`] = a.vested.toString();
+          }
+        }
+      });
+      if (command === "claim" && !registry.get(id).closed) {
+        const continuation = await ctx.vestflow.findVestingUtxo(built.txHash);
+        if (!continuation) throw new Error("partial claim produced no continuation UTxO");
+        registry.update(id, (r) => {
+          r.utxo = {
+            txHash: continuation.input.txHash,
+            outputIndex: continuation.input.outputIndex,
+          };
+        });
+      }
+      console.log(`${command} submitted for ${id}: ${built.txHash}`);
+      printRecord(registry.get(id), now);
+      return;
+    }
+
     default:
-      throw new Error(`Unknown command "${command}". Use: status | create | redeem`);
+      throw new Error(`unknown command "${command}" (create|batch|list|claim|cancel|status)`);
   }
 }
 
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
+  console.error(`error: ${err instanceof Error ? err.message : err}`);
   process.exit(1);
 });

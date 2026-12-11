@@ -9,12 +9,12 @@ import {
   YaciProvider,
 } from "@meshsdk/core";
 
-import { GiftCardContract } from "./contract.js";
+import { VestFlow } from "./vestflow.js";
 
 // Node-only helpers: reading configuration from the environment and wiring up a
 // provider + wallet. Importing this in a browser bundle would pull in `node:fs`
-// (via dotenv); frontends import the package root ("." → ./contract), which
-// already carries the bundled blueprint, and build their own BrowserWallet.
+// (via dotenv); frontends import the package root ("." → ./vestflow) and build
+// their own BrowserWallet.
 
 const NETWORK_IDS = { preview: 0, preprod: 0, mainnet: 1 } as const;
 export type Network = keyof typeof NETWORK_IDS;
@@ -38,7 +38,7 @@ export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
   | { kind: "blockfrost"; url: string };
 
-export type GiftCardEnv = {
+export type VestFlowEnv = {
   network: Network;
   networkId: 0 | 1;
   provider: ProviderConfig;
@@ -46,7 +46,7 @@ export type GiftCardEnv = {
 };
 
 export type EnvResult =
-  | { ok: true; env: GiftCardEnv }
+  | { ok: true; env: VestFlowEnv }
   | { ok: false; missing: string[] };
 
 /**
@@ -124,7 +124,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
  * the latest block's time and slot.
  */
 export async function resolveNetwork(
-  env: GiftCardEnv,
+  env: VestFlowEnv,
   provider: ChainProvider,
 ): Promise<NetworkInput> {
   if (env.provider.kind !== "yaci") return env.network;
@@ -157,20 +157,20 @@ export async function resolveNetwork(
 
 /**
  * Wire up a provider (Yaci devnet or Demeter, per the environment), a
- * mnemonic-backed MeshWallet, and a GiftCardContract. The contract uses the
- * blueprint bundled at build time. The wallet is initialized and ready to use.
+ * mnemonic-backed MeshWallet, and a VestFlow client. The wallet is
+ * initialized and ready to use.
  * Backend convenience; a frontend passes its CIP-30 wallet API and constructs
- * GiftCardContract directly.
+ * VestFlow directly.
  */
-export async function createGiftCardContractFromEnv(options: {
-  env: GiftCardEnv;
+export async function createVestFlowFromEnv(options: {
+  env: VestFlowEnv;
 }): Promise<{
-  contract: GiftCardContract;
+  vestflow: VestFlow;
   wallet: MeshWallet;
   provider: ChainProvider;
 }> {
   const { env } = options;
-  // The wallet and the contract share this one provider object on purpose:
+  // The wallet and the client share this one provider object on purpose:
   // MeshWallet reads its UTxOs through the provider's shared cache (kept for
   // 10 s), and each transaction's submit() clears that cache, so the next
   // build sees the UTxOs the last one spent as gone.
@@ -183,13 +183,14 @@ export async function createGiftCardContractFromEnv(options: {
   });
   await wallet.init();
 
-  const contract = new GiftCardContract({
+  const vestflow = new VestFlow({
     provider,
     network: await resolveNetwork(env, provider),
+    networkId: env.networkId,
     wallet,
   });
 
-  return { contract, wallet, provider };
+  return { vestflow, wallet, provider };
 }
 /**
  * On a local Yaci devnet, fund an address from the built-in faucet so a fresh
@@ -209,4 +210,32 @@ export async function topupOnDevnet(
     return true;
   }
   return false;
+}
+
+/**
+ * Current chain time in POSIX ms, from the latest block. On a Yaci devnet
+ * this is the only clock that matters for vesting validity bounds (the
+ * devnet's genesis is its own); on public networks it tracks wall time.
+ */
+export async function chainNowMs(provider: ChainProvider): Promise<number> {
+  const block = await provider.get("blocks/latest");
+  const time = Number(block?.time);
+  if (!Number.isFinite(time)) throw new Error("provider returned no latest block time");
+  return time * 1000;
+}
+
+/** A mnemonic-backed wallet on the same provider (e.g. the beneficiary). */
+export async function walletFromMnemonic(
+  provider: ChainProvider,
+  networkId: 0 | 1,
+  words: string[],
+): Promise<MeshWallet> {
+  const wallet = new MeshWallet({
+    networkId,
+    fetcher: provider,
+    submitter: provider,
+    key: { type: "mnemonic", words },
+  });
+  await wallet.init();
+  return wallet;
 }

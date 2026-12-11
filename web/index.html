@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VestFlow — Cardano Team Token Vesting</title>
+<meta name="description" content="VestFlow: linear vesting distribution for Cardano team tokens.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="9"/><path d="M11 12l9 17 9-17h-5.4L20 20.6 16.4 12z"/></svg>
+      <div>
+        <h1>VestFlow</h1>
+        <p class="subtitle">Linear vesting distribution for Cardano team tokens</p>
+      </div>
+    </div>
+    <div class="top-meta">
+      <span class="built">Built with cardano-init + ContractsLibrary</span>
+      <a class="repo-link" href="https://github.com/lmlive/vestflow" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03a9.56 9.56 0 0 1 5 0c1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 1.11.36.31.68.92.68 1.85V21c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg>
+        github.com/lmlive/vestflow
+      </a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <h2>Team allocations, released by the second.</h2>
+      <p>Each plan locks ADA in a vesting contract and streams it linearly from start to end.
+         Beneficiaries claim what has vested; after the recovery date, unclaimed funds can be recovered.
+         This page is read-only — every action generates a CLI command you sign with your own wallet.</p>
+    </div>
+    <div class="stats" id="stats" aria-label="Summary"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="plans-heading">
+    <div class="panel-head">
+      <h3 id="plans-heading">Vesting plans</h3>
+      <span class="source-badge" id="source-badge">Demo data</span>
+    </div>
+    <div id="plans" class="plans"></div>
+    <p class="empty" id="plans-empty" hidden>No plans to show. Import a registry or create a plan below.</p>
+  </section>
+
+  <div class="grid-2">
+    <section class="panel" aria-labelledby="import-heading">
+      <h3 id="import-heading">Import registry</h3>
+      <p class="hint">Load a real registry exported by the CLI: a JSON array of
+        <code>{id, label, beneficiary, totalLovelace, startTime, endTime, recoveryTime, claimedLovelace, txHash}</code>
+        (times in epoch milliseconds, amounts in lovelace).</p>
+      <label class="file-btn">
+        <input type="file" id="import-file" accept=".json,application/json">
+        Choose registry JSON file
+      </label>
+      <label class="field">
+        <span>Or paste JSON</span>
+        <textarea id="import-text" rows="5" spellcheck="false" placeholder='[{"id":"plan-1","label":"Alice","beneficiary":"addr_test1...","totalLovelace":"100000000","startTime":1735689600000,"endTime":1767225600000,"recoveryTime":1798761600000,"claimedLovelace":"0","txHash":"abc..."}]'></textarea>
+      </label>
+      <div class="row">
+        <button type="button" class="btn primary" id="import-btn">Import pasted JSON</button>
+        <button type="button" class="btn ghost" id="reset-demo-btn">Restore demo data</button>
+      </div>
+      <p class="error" id="import-error" role="alert" hidden></p>
+    </section>
+
+    <section class="panel" aria-labelledby="create-heading">
+      <h3 id="create-heading">Create a vesting plan</h3>
+      <p class="hint">Fill in the plan and VestFlow generates the equivalent CLI command.
+        Nothing is sent from this page — you run the command and sign with your wallet via the CLI.</p>
+      <form id="create-form" novalidate>
+        <label class="field">
+          <span>Beneficiary address</span>
+          <input type="text" id="f-beneficiary" placeholder="addr_test1..." autocomplete="off" required>
+        </label>
+        <label class="field">
+          <span>Total amount (ADA)</span>
+          <input type="number" id="f-ada" min="0" step="any" placeholder="10000" required>
+        </label>
+        <div class="grid-2 tight">
+          <label class="field"><span>Start</span><input type="datetime-local" id="f-start" required></label>
+          <label class="field"><span>End</span><input type="datetime-local" id="f-end" required></label>
+          <label class="field"><span>Recovery date</span><input type="datetime-local" id="f-recovery" required></label>
+          <label class="field"><span>Cliff (optional)</span><input type="datetime-local" id="f-cliff"></label>
+        </div>
+        <p class="error" id="create-error" role="alert" hidden></p>
+        <button type="submit" class="btn primary">Generate CLI command</button>
+      </form>
+      <div class="cmd-box" id="create-cmd-box" hidden>
+        <code id="create-cmd"></code>
+        <button type="button" class="btn small" id="copy-create-btn">Copy</button>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    <p>VestFlow is a hackathon project. Vesting is computed on-chain as
+       <code>vested = total × clamp((now − start) / (end − start))</code>; this page mirrors that formula.
+       Always verify amounts in your wallet before signing.</p>
+  </footer>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

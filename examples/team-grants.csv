@@ -1,0 +1,3 @@
+label,beneficiary,ada,start,end,recovery,cliff
+Alice — engineering,addr_test1qreplace_with_beneficiary_address,12000,2027-01-01,2031-01-01,2031-07-01,2028-01-01
+Bob — design,addr_test1qreplace_with_beneficiary_address,6000,2027-01-01,2030-01-01,2030-07-01,
