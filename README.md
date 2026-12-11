@@ -78,7 +78,7 @@ just test-integration   # spins up Yaci, runs lock→partial→full claim + canc
 ### Frontend
 
 ```bash
-python3 -m http.server -d web 8080   # then open http://localhost:8080
+just frontend   # serves web/ at http://localhost:8081
 ```
 
 ### Public testnet (preprod/preview)
@@ -97,6 +97,13 @@ The vesting script address is the same on every test network:
 | `devnet/` | Yaci DevKit | Local chain for integration tests |
 | `web/` | Static HTML/CSS/JS | Dashboard, registry import, CLI command generator |
 | `spec/` | Markdown | Protocol specification and invariants |
+
+**Script address & policy ID:** the vesting validator is a spending
+validator (no minting policy), so its script hash is the identifier:
+`22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1`.
+Script address (test networks):
+`addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq`;
+mainnet: `addr1wy3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg5n02j9`.
 
 **Script-hash coherence:** our Aiken wrapper compiles to
 `22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1` — byte-identical

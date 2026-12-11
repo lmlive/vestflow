@@ -33,6 +33,12 @@ test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
+# --- Frontend (static dashboard) ---
+# Serve web/ at http://localhost:8081 (Ctrl-C to stop). No build step.
+frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · http://localhost:8081{{NORMAL}}'
+    python3 -m http.server -d web 8081
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'

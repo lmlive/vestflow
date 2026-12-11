@@ -46,11 +46,45 @@ import. Local run 2026-12-11: 16 passed.
 
 ## Devnet end-to-end
 
-_Pending — lock → partial claim → full claim + cancel tx hashes land here._
+2026-12-11 16:14 CST on lightvela3, Yaci devkit 0.12.0 devnet
+(yano-only mode; the host's port 3001 is occupied by another service, so
+the Haskell node companion mode could not bind — yano-only + Yaci Store
++ Scalus evaluator ran the full flow). Command:
+
+```bash
+INDEXER_URL=http://localhost:8080/api/v1/ YACI_ADMIN_URL=http://localhost:10000 \
+  CARDANO_INIT_REQUIRE_DEVNET=1 npx vitest run src/vestflow.integration.test.ts
+```
+
+Result: **1 passed (140.6s)**. Script address
+`addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq`.
+
+| Step | Tx hash |
+| --- | --- |
+| Lock plan A (60 ADA) | `f1fb21c738c456398e1cfe3f89a536e0282b92b178e8f383383907f49dee6cf8` |
+| Partial claim (16 ADA vested) | `236e5e0249aea95b247b792f028ab2a8c1ce6c3caedc2c042b017c0f1238e615` |
+| Full claim after end | `d2de3582ae4360ba0e6a7cab62e4193da89a9e36f0a8a52cca1b9f10ff329db5` |
+| Lock plan B (40 ADA) | `cc3e82bec6fb32edef34bb82435ff3ae1366d65cd3e465c8cdb65b712d67f177` |
+| Cancel after recovery | `9bb1c6b160c4d150aa422a89a2fcd5bb21daa9471f4f3007273cd74ecdd9c8b2` |
+
+Negative cases exercised in the same run: claim by the locker (not the
+beneficiary) rejected by the product guard; raw cancel before the
+recovery time (bypassing the guard, straight through ContractsLibrary
+`cancelParts`) rejected on-chain. Continuation UTxO amount after the
+partial claim verified against the datum bundle.
 
 ## Preprod
 
-_Pending — deployment address/tx hash or the exact blocker lands here._
+Wallet generated 2026-12-11 (mnemonic stored outside the repo, mode 600):
+`addr_test1qpgghjvazp6lcem58u525avsvezftffxqxmezpmqgxx7ya2pq2hg7lgn2ufa04r83nm0rcztlkp8de6u3m8g0l8nv4fsr87gxw`
+
+Blocker: the wallet needs test ADA from the preprod faucet
+(faucet.preprod.world.dev.cardano.org) and a provider key
+(Demeter/Blockfrost) or equivalent. MeshJS's KoiosProvider was evaluated
+as a keyless provider and does not run under Node (uses XMLHttpRequest).
+Once funded, the same CLI creates a plan on preprod with
+`CARDANO_NETWORK=preprod`; the script address is already known (above).
+No preprod transaction is claimed until one is actually submitted.
 
 ## Frontend
 
