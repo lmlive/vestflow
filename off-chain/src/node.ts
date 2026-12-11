@@ -9,6 +9,7 @@ import {
   YaciProvider,
 } from "@meshsdk/core";
 
+import { KoiosRestProvider } from "./koios.js";
 import { VestFlow } from "./vestflow.js";
 
 // Node-only helpers: reading configuration from the environment and wiring up a
@@ -30,13 +31,17 @@ const demeterUrl = (network: Network, apiKey: string) =>
 //   • INDEXER_URL set → a local devnet is up (e.g. Yaci DevKit). Use a
 //     YaciProvider against its Blockfrost-compatible API; no API key is
 //     needed, and the devnet's faucet (YACI_ADMIN_URL) can fund wallets.
-//   • INDEXER_URL absent → Demeter's Blockfrost-compatible API, which needs
-//     DEMETER_API_KEY.
-export type ChainProvider = BlockfrostProvider | YaciProvider;
+//   • INDEXER_URL absent, DEMETER_API_KEY set → Demeter's
+//     Blockfrost-compatible API.
+//   • Neither → keyless Koios REST (preprod/preview/mainnet), our own
+//     fetch-based provider (Mesh's bundled KoiosProvider does not run
+//     under Node). Force with VESTFLOW_PROVIDER=koios|demeter.
+export type ChainProvider = BlockfrostProvider | YaciProvider | KoiosRestProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
-  | { kind: "blockfrost"; url: string };
+  | { kind: "blockfrost"; url: string }
+  | { kind: "koios"; network: Network };
 
 export type VestFlowEnv = {
   network: Network;
@@ -75,18 +80,28 @@ export function loadEnv(
   if (!(network in NETWORK_IDS))
     missing.push("CARDANO_NETWORK (one of preview|preprod|mainnet)");
 
-  // The connection seam: a local devnet (INDEXER_URL) wins over Demeter.
+  // The connection seam: a local devnet (INDEXER_URL) wins; then Demeter
+  // when a key is present; otherwise keyless Koios REST.
   let provider: ProviderConfig;
-  if (indexerUrl) {
+  const forced = (process.env.VESTFLOW_PROVIDER ?? "").trim().toLowerCase();
+  if (indexerUrl && forced !== "koios" && forced !== "demeter") {
     const adminUrl = (process.env.YACI_ADMIN_URL ?? "").trim();
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
+  } else if (forced === "koios") {
+    provider = { kind: "koios", network: network in NETWORK_IDS ? network : "preprod" };
   } else {
     const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
-    if (!apiKey) missing.push("DEMETER_API_KEY (or start a local devnet: INDEXER_URL)");
-    provider = {
-      kind: "blockfrost",
-      url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
-    };
+    if (apiKey) {
+      provider = {
+        kind: "blockfrost",
+        url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
+      };
+    } else if (forced === "demeter") {
+      missing.push("DEMETER_API_KEY (VESTFLOW_PROVIDER=demeter)");
+      provider = { kind: "blockfrost", url: demeterUrl("preview", "") };
+    } else {
+      provider = { kind: "koios", network: network in NETWORK_IDS ? network : "preprod" };
+    }
   }
 
   // A signing wallet is needed in both modes.
@@ -112,6 +127,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       ? new YaciProvider(config.url, config.adminUrl)
       : new YaciProvider(config.url);
   }
+  if (config.kind === "koios") return new KoiosRestProvider(config.network);
   // A URL (not a project id) selects Mesh's custom-endpoint mode.
   return new BlockfrostProvider(config.url);
 }

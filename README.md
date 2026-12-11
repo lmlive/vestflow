@@ -83,10 +83,26 @@ just frontend   # serves web/ at http://localhost:8081
 
 ### Public testnet (preprod/preview)
 
-Set `CARDANO_NETWORK=preprod` in `.env`, leave `INDEXER_URL` blank, and
-provide `DEMETER_API_KEY` + a funded `MNEMONIC` in `off-chain/.env.local`.
+No API key needed: with `INDEXER_URL` blank and no `DEMETER_API_KEY`, the
+CLI uses our keyless Koios REST provider (`off-chain/src/koios.ts`;
+MeshJS's bundled KoiosProvider does not run under Node). Verify read-only,
+no mnemonic required:
+
+```bash
+cd off-chain
+npx tsx src/cli.ts probe --network preprod
+npx tsx src/cli.ts probe --network preprod --address addr_test1…
+```
+
+To create a plan on preprod, fund a wallet with test ADA, put its
+`MNEMONIC` in `off-chain/.env.local`, and run e.g.
+`npx tsx src/cli.ts create --network preprod --beneficiary addr_test1… …`.
+(`DEMETER_API_KEY` still works and takes precedence when set;
+`VESTFLOW_PROVIDER=koios|demeter` forces a provider.)
 The vesting script address is the same on every test network:
 `addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq`.
+
+![VestFlow frontend (demo data)](docs/frontend.png)
 
 ## Architecture
 

@@ -78,16 +78,29 @@ partial claim verified against the datum bundle.
 Wallet generated 2026-12-11 (mnemonic stored outside the repo, mode 600):
 `addr_test1qpgghjvazp6lcem58u525avsvezftffxqxmezpmqgxx7ya2pq2hg7lgn2ufa04r83nm0rcztlkp8de6u3m8g0l8nv4fsr87gxw`
 
-Blocker: the wallet needs test ADA from the preprod faucet
-(faucet.preprod.world.dev.cardano.org) and a provider key
-(Demeter/Blockfrost) or equivalent. MeshJS's KoiosProvider was evaluated
-as a keyless provider and does not run under Node (uses XMLHttpRequest).
-Once funded, the same CLI creates a plan on preprod with
-`CARDANO_NETWORK=preprod`; the script address is already known (above).
-No preprod transaction is claimed until one is actually submitted.
+Provider is solved keyless: `off-chain/src/koios.ts` is our own
+fetch-based Koios REST provider (MeshJS's bundled KoiosProvider does not
+run under Node — it reaches for XMLHttpRequest). Read-only verification
+from the dev node, 2026-12-11:
+
+```
+$ npx tsx src/cli.ts probe --network preprod
+koios preprod: tip epoch 330 slot 141294816 block aeed2eb1422e792d0b0510483d7d8590a2852bf9ef7b0ba2187ab7e5419bb583
+  chain time 2026-12-11T08:33:36.000Z
+  protocol params: minFeeA 44 minFeeB 155381 coinsPerUtxoSize 4310 maxTxExSteps 10000000000
+  cost models: 332/332/350 entries (V1/V2/V3)
+```
+
+Remaining blocker is only test ADA: the wallet above needs funding from
+the preprod faucet (faucet.preprod.world.dev.cardano.org). Once funded,
+the same CLI creates a plan on preprod with `--network preprod`; the
+script address is already known (above). No preprod transaction is
+claimed until one is actually submitted.
 
 ## Frontend
 
 Static `web/` (no build, no CDN). Verified by serving locally and
-fetching all three files with HTTP 200; demo data is labelled as such in
-the UI, real plans come from importing the CLI registry JSON.
+fetching all three files with HTTP 200, and by real-browser rendering
+(Chrome, full-page screenshot: `docs/frontend.png`, 2026-12-11); demo
+data is labelled as such in the UI, real plans come from importing the
+CLI registry JSON.

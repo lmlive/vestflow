@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 
 import { vestingScriptAddress } from "@contracts-library/meshjs";
 
+import { KoiosRestProvider, type KoiosNetwork } from "./koios.js";
 import {
   chainNowMs,
   createVestFlowFromEnv,
@@ -138,6 +139,10 @@ function printRecord(record: PlanRecord, now: number): void {
 
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
+  // --network preprod|preview|mainnet overrides CARDANO_NETWORK (and, with
+  // no INDEXER_URL/DEMETER_API_KEY, selects the keyless Koios provider).
+  const networkFlag = flag(args, "network");
+  if (networkFlag) process.env.CARDANO_NETWORK = networkFlag;
   const registry = new Registry(flag(args, "registry") ?? "vestflow-plans.json");
 
   switch (command) {
@@ -152,7 +157,38 @@ async function main(): Promise<void> {
           ? `  environment ready (${env.env.network}, ${env.env.provider.kind})`
           : `  environment incomplete: ${env.missing.join(", ")} (see .env.example)`,
       );
-      console.log("  commands: create | batch <file> | list | claim --plan <id> | cancel --plan <id>");
+      console.log("  commands: create | batch <file> | list | claim --plan <id> | cancel --plan <id> | probe [--network preprod] [--address addr]");
+      return;
+    }
+
+    case "probe": {
+      // Read-only provider check; no mnemonic, no submission. Defaults to
+      // preprod Koios so `probe --network preprod` works keyless.
+      const network = (flag(args, "network") ?? "preprod") as KoiosNetwork;
+      if (!["preprod", "preview", "mainnet"].includes(network)) {
+        throw new Error(`probe --network must be preprod|preview|mainnet, got ${network}`);
+      }
+      const provider = new KoiosRestProvider(network);
+      const tip = await provider.fetchTip();
+      console.log(`koios ${network}: tip epoch ${tip.epoch} slot ${tip.slot} block ${tip.hash}`);
+      console.log(`  chain time ${new Date(tip.time * 1000).toISOString()}`);
+      const params = await provider.fetchProtocolParameters();
+      console.log(
+        `  protocol params: minFeeA ${params.minFeeA} minFeeB ${params.minFeeB} ` +
+          `coinsPerUtxoSize ${params.coinsPerUtxoSize} maxTxExSteps ${params.maxTxExSteps}`,
+      );
+      const costModels = await provider.fetchCostModels();
+      console.log(`  cost models: ${costModels.map((m) => m.length).join("/")} entries (V1/V2/V3)`);
+      const address = flag(args, "address");
+      if (address) {
+        const utxos = await provider.fetchAddressUTxOs(address);
+        const lovelace = utxos.reduce(
+          (sum, u) =>
+            sum + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"),
+          0n,
+        );
+        console.log(`  ${address}: ${utxos.length} UTxOs, ${lovelaceToAda(lovelace)} ADA`);
+      }
       return;
     }
 
